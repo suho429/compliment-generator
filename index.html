@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light" data-mood="comfort">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>온기 (ONGI) — 맥락 기반 한국어 칭찬 생성기</title>
+  <meta
+    name="description"
+    content="100가지 따뜻한 한국어 칭찬을 대상과 분위기에 맞춰 생성하고, 감성적인 엽서 카드 이미지(PNG)로 저장해 건네는 웹 애플리케이션입니다."
+  />
+
+  <!-- Open Graph / Social Meta -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="온기 (ONGI) — 맥락 기반 칭찬 생성기" />
+  <meta
+    property="og:description"
+    content="100가지 따뜻한 위로, 담백한 응원, 남녀노소 함께 웃는 유머. 나만의 칭찬 카드를 만들고 PNG로 저장하세요."
+  />
+  <meta property="og:locale" content="ko_KR" />
+
+  <!-- Inline SVG Favicon (file:// 환경 404 방지) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23E07A5F'/%3E%3Cpath d='M32 46s-13-8.4-13-18.2C19 22.4 23.2 18 28.4 18c2.9 0 5.5 1.4 7.1 3.6C37.1 19.4 39.7 18 42.6 18 47.8 18 52 22.4 52 27.8 52 37.6 39 46 32 46z' fill='%23FAF9F6' transform='translate(-3.5, 1)'/%3E%3C/svg%3E"
+  />
+
+  <!-- Typography CDN: Pretendard (UI) + Gowun Batang (Editorial Postcard Quote) -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+  />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap"
+  />
+
+  <!-- Main Stylesheet -->
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <!-- 초기 렌더링 시 테마 깜빡임(FOUC) 방지 -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ongi_color_scheme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {
+        // 스토리지 접근 불가 환경에서는 기본 라이트 테마 유지
+      }
+    })();
+  </script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">본문으로 바로가기</a>
+
+  <!-- 분위기에 따라 은은하게 살아 움직이는 오로라 배경 레이어 -->
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="ambient-orb orb-1"></span>
+    <span class="ambient-orb orb-2"></span>
+    <span class="ambient-orb orb-3"></span>
+  </div>
+
+  <div class="app-shell">
+    <!-- 상단 헤더 -->
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">✨</span>
+        <div class="brand-text">
+          <h1 class="brand-title">온기 <span class="brand-en">ONGI</span></h1>
+          <p class="brand-subtitle">100가지 마음의 문장을 건네는 시간</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="settings-toggle-btn"
+          class="icon-pill-btn settings-trigger-btn"
+          aria-expanded="false"
+          aria-controls="settings-drawer"
+          aria-label="칭찬 조건 및 카드 설정 열기"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6" stroke-linecap="round" />
+            <line x1="4" y1="12" x2="20" y2="12" stroke-linecap="round" />
+            <line x1="4" y1="18" x2="20" y2="18" stroke-linecap="round" />
+            <circle cx="9" cy="6" r="2.2" fill="currentColor" />
+            <circle cx="15" cy="12" r="2.2" fill="currentColor" />
+            <circle cx="10" cy="18" r="2.2" fill="currentColor" />
+          </svg>
+          <span class="pill-label">설정</span>
+        </button>
+
+        <a href="#favorites-section" class="icon-pill-btn" aria-label="즐겨찾기 보관함으로 이동">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="pill-label">보관함</span>
+          <span id="header-fav-count" class="count-badge" aria-live="polite">0</span>
+        </a>
+
+        <button
+          type="button"
+          id="theme-toggle-btn"
+          class="icon-btn"
+          aria-label="다크 모드로 전환"
+          aria-pressed="false"
+          title="라이트 / 다크 모드 전환"
+        >
+          <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke-linecap="round" />
+          </svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 메인 중앙 집중형 워크스페이스 -->
+    <main id="main-content" class="hero-workspace">
+      <!-- 현재 적용된 필터 요약 배지 (클릭 시 설정 서랍 열기) -->
+      <div class="context-bar">
+        <button
+          type="button"
+          id="context-summary-btn"
+          class="context-summary-pill"
+          aria-label="현재 칭찬 설정 변경하기"
+        >
+          <span id="summary-text">🪞 나 자신 · 🧡 따뜻한 위로 · 📜 Warm Paper</span>
+          <span class="summary-edit-chip">변경</span>
+        </button>
+      </div>
+
+      <!-- 칭찬 엽서 스테이지 -->
+      <section class="stage-section" aria-label="칭찬 카드 미리보기">
+        <div class="postcard-stage-wrap">
+          <!-- 반짝임/이모지 파티클 효과 레이어 -->
+          <div id="particle-layer" class="particle-layer" aria-hidden="true"></div>
+
+          <article
+            id="compliment-card"
+            class="postcard"
+            data-card-theme="warm-paper"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <!-- 카드 내부 장식 일러스트 SVG (외부 이미지 없이 100% 선명한 벡터 아트) -->
+            <svg class="postcard-art postcard-art-top" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+              <circle cx="122" cy="38" r="54" fill="currentColor" opacity="0.1" />
+              <path d="M104 26 L108 38 L120 42 L108 46 L104 58 L100 46 L88 42 L100 38 Z" fill="currentColor" opacity="0.34" />
+              <path d="M134 62 L136 68 L142 70 L136 72 L134 78 L132 72 L126 70 L132 68 Z" fill="currentColor" opacity="0.28" />
+            </svg>
+
+            <svg class="postcard-art postcard-art-bottom" viewBox="0 0 180 140" fill="none" aria-hidden="true">
+              <path d="M18 122 C44 92, 68 78, 108 72 C74 88, 56 106, 46 128 Z" fill="currentColor" opacity="0.12" />
+              <path d="M12 104 C30 78, 54 64, 86 58" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.2" />
+              <circle cx="94" cy="54" r="3.5" fill="currentColor" opacity="0.26" />
+            </svg>
+
+            <div class="postcard-inner">
+              <div class="postcard-meta">
+                <span id="card-context-badge" class="context-badge">나 자신 · 따뜻한 위로</span>
+                <span id="card-date" class="postcard-date"></span>
+              </div>
+
+              <div class="postcard-body">
+                <div class="emoji-medallion" aria-hidden="true">
+                  <span id="card-emoji" class="card-emoji">🕯️</span>
+                </div>
+                <p id="card-greeting" class="postcard-greeting" hidden></p>
+                <blockquote id="card-quote" class="postcard-quote">
+                  오늘 하루도 끝까지 버텨낸 것만으로 이미 충분히 잘하고 있어요.
+                </blockquote>
+              </div>
+
+              <div class="postcard-footer">
+                <span class="postcard-signature">온기 · ONGI</span>
+                <span id="card-counter" class="postcard-counter" aria-label="현재 카테고리 진행 현황">1 / 11</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- 카드 하단 주요 액션 바 -->
+        <div class="action-bar">
+          <button type="button" id="generate-btn" class="btn btn-primary">
+            <svg class="icon icon-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 2v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M3 12a9 9 0 0 1 15-6.7L21 8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M3 22v-6h6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M21 12a9 9 0 0 1-15 6.7L3 16" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>새 칭찬 받기</span>
+            <kbd class="kbd-hint" aria-hidden="true">Space</kbd>
+          </button>
+
+          <div class="secondary-actions" role="group" aria-label="칭찬 카드 도구">
+            <button
+              type="button"
+              id="favorite-btn"
+              class="btn btn-secondary"
+              aria-pressed="false"
+              aria-label="현재 칭찬 즐겨찾기"
+            >
+              <svg class="icon icon-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="favorite-btn-label">저장</span>
+            </button>
+
+            <button type="button" id="copy-btn" class="btn btn-secondary" aria-label="칭찬 문구 복사">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>복사</span>
+            </button>
+
+            <button type="button" id="download-btn" class="btn btn-secondary" aria-label="칭찬 카드 PNG 이미지 저장">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-linecap="round" stroke-linejoin="round" />
+                <polyline points="7 10 12 15 17 10" stroke-linecap="round" stroke-linejoin="round" />
+                <line x1="12" y1="15" x2="12" y2="3" stroke-linecap="round" />
+              </svg>
+              <span>PNG 저장</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 즐겨찾기 보관함 -->
+    <section id="favorites-section" class="favorites-section" aria-labelledby="favorites-heading">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <h2 id="favorites-heading" class="section-title">저장한 칭찬 보관함</h2>
+          <span id="favorites-count-text" class="section-count">0개</span>
+        </div>
+        <button
+          type="button"
+          id="clear-favorites-btn"
+          class="text-danger-btn"
+          hidden
+        >
+          전체 비우기
+        </button>
+      </div>
+
+      <div id="favorites-empty" class="empty-state">
+        <span class="empty-emoji" aria-hidden="true">💌</span>
+        <p class="empty-title">아직 보관함에 담긴 칭찬이 없어요.</p>
+        <p class="empty-desc">마음에 드는 문장을 만나면 <strong>저장</strong> 버튼을 눌러 언제든 다시 꺼내 보세요.</p>
+      </div>
+
+      <ul id="favorites-list" class="favorites-grid" aria-label="저장된 칭찬 목록"></ul>
+    </section>
+
+    <!-- 푸터 -->
+    <footer class="site-footer">
+      <p>
+        <strong>온기 (ONGI)</strong> · 100가지 한국어 칭찬 · 순수 HTML5, CSS3, Vanilla JS &amp; Canvas API
+      </p>
+      <p class="footer-shortcut-tip">
+        <kbd>Space</kbd> 새 칭찬 받기 · <kbd>Esc</kbd> 설정 닫기
+      </p>
+    </footer>
+  </div>
+
+  <!-- 설정 슬라이드오버 서랍 (기본 숨김, 설정 버튼 클릭 시 표시) -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside
+    id="settings-drawer"
+    class="settings-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-drawer-title"
+    aria-hidden="true"
+  >
+    <div class="drawer-header">
+      <div>
+        <h2 id="settings-drawer-title" class="drawer-title">칭찬 &amp; 카드 설정</h2>
+        <p class="drawer-subtitle">원하는 대상, 분위기, 이름, 엽서 테마를 골라보세요.</p>
+      </div>
+      <button
+        type="button"
+        id="settings-close-btn"
+        class="icon-btn"
+        aria-label="설정 창 닫기"
+      >
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" stroke-linecap="round" />
+          <line x1="6" y1="6" x2="18" y2="18" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- 1. 대상 선택 -->
+      <div class="control-group">
+        <div class="control-header">
+          <h3 class="control-label" id="target-group-label">누구에게 건네나요?</h3>
+        </div>
+        <div id="target-filter" class="chip-group" role="group" aria-labelledby="target-group-label"></div>
+      </div>
+
+      <!-- 2. 분위기 선택 -->
+      <div class="control-group">
+        <div class="control-header">
+          <h3 class="control-label" id="mood-group-label">어떤 분위기가 좋을까요?</h3>
+        </div>
+        <div id="mood-filter" class="chip-group" role="group" aria-labelledby="mood-group-label"></div>
+      </div>
+
+      <!-- 3. 개인화: 받는 사람 이름 -->
+      <div class="control-group">
+        <div class="control-header">
+          <label for="recipient-name-input" class="control-label">받는 사람 이름 <span class="label-optional">(선택)</span></label>
+          <span class="control-helper">조사·호칭 자동 적용</span>
+        </div>
+        <div class="input-wrapper">
+          <input
+            type="text"
+            id="recipient-name-input"
+            class="text-input"
+            placeholder="예: 민지, 수호, 지현"
+            maxlength="16"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            type="button"
+            id="clear-name-btn"
+            class="input-clear-btn"
+            aria-label="입력한 이름 지우기"
+            hidden
+          >
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" stroke-linecap="round" />
+              <line x1="6" y1="6" x2="18" y2="18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. 카드 배경 테마 -->
+      <div class="control-group">
+        <div class="control-header">
+          <h3 class="control-label" id="card-theme-label">엽서 배경 테마</h3>
+        </div>
+        <div id="card-theme-picker" class="theme-grid" role="group" aria-labelledby="card-theme-label"></div>
+      </div>
+    </div>
+
+    <div class="drawer-footer">
+      <button type="button" id="settings-done-btn" class="btn btn-primary">
+        적용 완료
+      </button>
+    </div>
+  </aside>
+
+  <!-- 접근성 준수 토스트 알림 영역 -->
+  <div id="toast-container" class="toast-container" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- 스크립트: file:// 환경에서도 CORS 없이 동작하도록 순서대로 defer 로드 -->
+  <script src="./js/data.js" defer></script>
+  <script src="./js/cardRenderer.js" defer></script>
+  <script src="./js/app.js" defer></script>
+</body>
+</html>
