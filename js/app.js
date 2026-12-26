@@ -1,12 +1,16 @@
 /**
- * 온기 (ONGI) — 상태 관리, 중복 방지 셔플, 파티클 인터랙션, 설정 서랍, 즐겨찾기, 단축키 제어
+ * 온기 (ONGI) — 상태 관리, 중복 방지 셔플(칭찬 100 + 농담 100), 반전 대사 지연 공개,
+ * 파티클 인터랙션, 설정 서랍, 즐겨찾기, 단축키 제어
  * 모든 동적 DOM 생성은 innerHTML 대신 textContent와 안전한 DOM API를 사용하여 XSS를 방지합니다.
  */
 (function (global) {
   'use strict';
 
   const Data = global.ComplimentApp.Data;
+  const Jokes = global.ComplimentApp.Jokes || [];
   const CardRenderer = global.ComplimentApp.CardRenderer;
+
+  const PUNCHLINE_DELAY_MS = 2200;
 
   const STORAGE_KEYS = {
     FAVORITES: 'ongi_favorites_v1',
@@ -61,6 +65,7 @@
   }
 
   const state = {
+    mode: 'compliment', // 'compliment' | 'joke'
     target: 'self',
     mood: 'comfort',
     recipientName: '',
@@ -68,6 +73,7 @@
     colorScheme: 'light',
     currentItem: null,
     decks: {},
+    jokeDeck: null,
     favorites: [],
     isDrawerOpen: false,
     isDownloading: false
@@ -75,15 +81,16 @@
 
   const dom = {};
   let toastTimerId = null;
+  let punchlineTimerId = null;
+  let cardTransitionTimerId = null;
   let lastFocusedBeforeDrawer = null;
 
   function cacheDom() {
     dom.root = document.documentElement;
     dom.body = document.body;
+    dom.ambientBg = document.querySelector('.ambient-bg');
 
     dom.settingsToggleBtn = document.getElementById('settings-toggle-btn');
-    dom.contextSummaryBtn = document.getElementById('context-summary-btn');
-    dom.summaryText = document.getElementById('summary-text');
     dom.themeToggleBtn = document.getElementById('theme-toggle-btn');
     dom.headerFavCount = document.getElementById('header-fav-count');
 
@@ -96,13 +103,19 @@
     dom.cardQuote = document.getElementById('card-quote');
     dom.cardCounter = document.getElementById('card-counter');
 
+    // 농담 반전 대사 영역
+    dom.punchlineStage = document.getElementById('punchline-stage');
+    dom.punchlineWaitBtn = document.getElementById('punchline-wait-btn');
+    dom.punchlineProgressBar = document.getElementById('punchline-progress-bar');
+    dom.cardPunchline = document.getElementById('card-punchline');
+
     dom.generateBtn = document.getElementById('generate-btn');
+    dom.jokeBtn = document.getElementById('joke-btn');
     dom.favoriteBtn = document.getElementById('favorite-btn');
     dom.favoriteBtnLabel = document.getElementById('favorite-btn-label');
     dom.copyBtn = document.getElementById('copy-btn');
     dom.downloadBtn = document.getElementById('download-btn');
 
-    // 설정 서랍 요소
     dom.drawerBackdrop = document.getElementById('drawer-backdrop');
     dom.settingsDrawer = document.getElementById('settings-drawer');
     dom.settingsCloseBtn = document.getElementById('settings-close-btn');
@@ -122,7 +135,7 @@
   }
 
   /* ========================================================================
-     1. 중복 방지 셔플 로직
+     1. 중복 방지 셔플 로직 (칭찬 & 농담)
      ======================================================================== */
 
   function getCategoryKey(target, mood) {
@@ -133,6 +146,24 @@
     return Data.COMPLIMENTS.filter(function (item) {
       return item.target === target && item.mood === mood;
     });
+  }
+
+  function drawFromDeck(deck, sourceItems) {
+    if (deck.queue.length === 0) {
+      const reshuffled = shuffleArray(sourceItems);
+      if (reshuffled.length > 1 && reshuffled[0].id === deck.lastId) {
+        const first = reshuffled[0];
+        reshuffled[0] = reshuffled[reshuffled.length - 1];
+        reshuffled[reshuffled.length - 1] = first;
+      }
+      deck.queue = reshuffled;
+      deck.seenCount = 0;
+    }
+
+    const nextItem = deck.queue.shift();
+    deck.seenCount += 1;
+    deck.lastId = nextItem.id;
+    return nextItem;
   }
 
   function drawNextCompliment(target, mood) {
@@ -150,35 +181,91 @@
     }
 
     const deck = state.decks[key];
-
-    if (deck.queue.length === 0) {
-      const reshuffled = shuffleArray(items);
-      if (reshuffled.length > 1 && reshuffled[0].id === deck.lastId) {
-        const first = reshuffled[0];
-        reshuffled[0] = reshuffled[reshuffled.length - 1];
-        reshuffled[reshuffled.length - 1] = first;
-      }
-      deck.queue = reshuffled;
-      deck.seenCount = 0;
-    }
-
-    const nextItem = deck.queue.shift();
-    deck.seenCount += 1;
-    deck.lastId = nextItem.id;
-
     return {
-      item: nextItem,
+      item: drawFromDeck(deck, items),
       seenCount: deck.seenCount,
       total: deck.total
     };
   }
 
+  function drawNextJoke() {
+    if (Jokes.length === 0) return null;
+
+    if (!state.jokeDeck) {
+      state.jokeDeck = {
+        queue: shuffleArray(Jokes),
+        total: Jokes.length,
+        seenCount: 0,
+        lastId: null
+      };
+    }
+
+    return {
+      item: drawFromDeck(state.jokeDeck, Jokes),
+      seenCount: state.jokeDeck.seenCount,
+      total: state.jokeDeck.total
+    };
+  }
+
   /* ========================================================================
-     2. 파티클 & 카드 마이크로 애니메이션
+     2. 반전 대사 지연 공개 타이머 & 파티클 인터랙션
      ======================================================================== */
 
   function prefersReducedMotion() {
     return Boolean(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function cancelPunchlineTimer() {
+    if (punchlineTimerId) {
+      window.clearTimeout(punchlineTimerId);
+      punchlineTimerId = null;
+    }
+  }
+
+  function resetPunchlineUI() {
+    cancelPunchlineTimer();
+    dom.punchlineStage.hidden = true;
+    dom.punchlineWaitBtn.hidden = true;
+    dom.punchlineProgressBar.classList.remove('is-running');
+    dom.cardPunchline.hidden = true;
+    dom.cardPunchline.classList.remove('is-revealed');
+    dom.cardPunchline.textContent = '';
+  }
+
+  function revealPunchlineNow(punchlineText) {
+    cancelPunchlineTimer();
+    dom.punchlineWaitBtn.hidden = true;
+    dom.punchlineProgressBar.classList.remove('is-running');
+
+    dom.cardPunchline.textContent = punchlineText;
+    dom.cardPunchline.hidden = false;
+    dom.cardPunchline.classList.remove('is-revealed');
+    void dom.cardPunchline.offsetWidth;
+    dom.cardPunchline.classList.add('is-revealed');
+
+    spawnSparkleBurst('😂');
+  }
+
+  function schedulePunchlineReveal(punchlineText) {
+    cancelPunchlineTimer();
+    dom.punchlineStage.hidden = false;
+    dom.cardPunchline.hidden = true;
+    dom.cardPunchline.classList.remove('is-revealed');
+
+    // 모션 감소 환경에서는 대기 없이 즉시 표시
+    if (prefersReducedMotion()) {
+      revealPunchlineNow(punchlineText);
+      return;
+    }
+
+    dom.punchlineWaitBtn.hidden = false;
+    dom.punchlineProgressBar.classList.remove('is-running');
+    void dom.punchlineProgressBar.offsetWidth;
+    dom.punchlineProgressBar.classList.add('is-running');
+
+    punchlineTimerId = window.setTimeout(function () {
+      revealPunchlineNow(punchlineText);
+    }, PUNCHLINE_DELAY_MS);
   }
 
   function spawnSparkleBurst(primaryEmoji) {
@@ -187,10 +274,12 @@
     const moodParticles = {
       comfort: ['✨', '🧡', '🌷', primaryEmoji || '✨'],
       cheer: ['✨', '🌿', '🌟', primaryEmoji || '🍀'],
-      humor: ['🎉', '🎈', '✨', primaryEmoji || '🌟']
+      humor: ['🎉', '🎈', '😄', primaryEmoji || '✨']
     };
 
-    const pool = moodParticles[state.mood] || ['✨', '🌟', '💛'];
+    const pool = state.mode === 'joke'
+      ? ['😄', '🎉', '✨', primaryEmoji || '🎈']
+      : (moodParticles[state.mood] || ['✨', '🌟', '💛']);
     const count = 8;
 
     for (let i = 0; i < count; i += 1) {
@@ -222,7 +311,6 @@
     if (prefersReducedMotion()) return;
 
     dom.card.classList.remove('is-shimmering', 'is-popping');
-    // 리플로우 강제로 연속 클릭 시에도 애니메이션 재실행
     void dom.card.offsetWidth;
     dom.card.classList.add('is-shimmering', 'is-popping');
 
@@ -275,26 +363,48 @@
   }
 
   /* ========================================================================
-     4. UI 렌더링 (요약 바, 필터, 카드, 즐겨찾기, 토스트)
+     4. 현재 카드 포맷팅 및 UI 렌더링
      ======================================================================== */
 
-  function renderContextSummary() {
-    const targetObj = Data.getTargetById(state.target);
-    const moodObj = Data.getMoodById(state.mood);
-    const themeObj = Data.getCardThemeById(state.cardTheme);
-    const cleanName = state.recipientName.trim();
+  function getFormattedCurrentCard() {
+    if (!state.currentItem) return null;
 
-    const parts = [
-      `${targetObj.emoji} ${targetObj.label}`,
-      `${moodObj.emoji} ${moodObj.label}`,
-      `${themeObj.emoji} ${themeObj.label}`
-    ];
+    if (state.mode === 'joke') {
+      const greeting = Data.formatRecipientGreeting(state.recipientName, state.target);
+      const setup = state.currentItem.setup;
+      const punchline = state.currentItem.punchline || '';
+      const fullTextParts = [];
+      if (greeting) fullTextParts.push(greeting);
+      fullTextParts.push(setup);
+      if (punchline) fullTextParts.push(`→ ${punchline}`);
 
-    if (cleanName) {
-      parts.push(`✍️ ${cleanName}`);
+      return {
+        mode: 'joke',
+        contextLabel: '온 가족 농담',
+        greeting: greeting,
+        body: setup,
+        punchline: punchline,
+        emoji: state.currentItem.emoji || '😄',
+        fullText: fullTextParts.join(' '),
+        counterText: state.jokeDeck ? `${state.jokeDeck.seenCount} / ${state.jokeDeck.total}` : ''
+      };
     }
 
-    dom.summaryText.textContent = parts.join(' · ');
+    const targetObj = Data.getTargetById(state.currentItem.target);
+    const moodObj = Data.getMoodById(state.currentItem.mood);
+    const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
+    const deck = state.decks[getCategoryKey(state.target, state.mood)];
+
+    return {
+      mode: 'compliment',
+      contextLabel: `${targetObj.label} · ${moodObj.label}`,
+      greeting: formatted.greeting,
+      body: formatted.body,
+      punchline: '',
+      emoji: formatted.emoji,
+      fullText: formatted.fullText,
+      counterText: deck ? `${deck.seenCount} / ${deck.total}` : ''
+    };
   }
 
   function renderFilterControls() {
@@ -376,14 +486,12 @@
     dom.cardThemePicker.querySelectorAll('[data-card-theme-id]').forEach(function (btn) {
       btn.setAttribute('aria-pressed', String(btn.dataset.cardThemeId === state.cardTheme));
     });
-
-    renderContextSummary();
   }
 
   function getCurrentFavoriteSignature() {
-    if (!state.currentItem) return '';
-    const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
-    return `${state.currentItem.id}::${formatted.greeting}`;
+    const cardData = getFormattedCurrentCard();
+    if (!cardData || !state.currentItem) return '';
+    return `${state.mode}::${state.currentItem.id}::${cardData.greeting}`;
   }
 
   function isCurrentFavorited() {
@@ -398,41 +506,49 @@
     dom.favoriteBtn.setAttribute('aria-pressed', String(saved));
     dom.favoriteBtn.setAttribute(
       'aria-label',
-      saved ? '즐겨찾기에서 제거' : '현재 칭찬 즐겨찾기'
+      saved ? '보관함에서 제거' : '현재 카드 보관함에 저장'
     );
     dom.favoriteBtnLabel.textContent = saved ? '저장됨' : '저장';
   }
 
-  function renderPostcard(animate) {
-    if (!state.currentItem) return;
+  /**
+   * @param {boolean} animate - 카드 전환 애니메이션 실행 여부
+   * @param {boolean} isNewContent - 새 문구/농담일 때만 반전 대사 타이머 재시작
+   */
+  function renderPostcard(animate, isNewContent) {
+    const cardData = getFormattedCurrentCard();
+    if (!cardData) return;
 
-    const targetObj = Data.getTargetById(state.currentItem.target);
-    const moodObj = Data.getMoodById(state.currentItem.mood);
-    const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
-    const key = getCategoryKey(state.target, state.mood);
-    const deck = state.decks[key];
+    if (cardTransitionTimerId) {
+      window.clearTimeout(cardTransitionTimerId);
+      cardTransitionTimerId = null;
+    }
 
-    dom.root.setAttribute('data-mood', state.mood);
+    dom.root.setAttribute('data-mood', state.mode === 'joke' ? 'humor' : state.mood);
     dom.card.setAttribute('data-card-theme', state.cardTheme);
-    renderContextSummary();
 
     const applyContent = function () {
-      dom.cardContextBadge.textContent = `${targetObj.label} · ${moodObj.label}`;
+      dom.cardContextBadge.textContent = cardData.contextLabel;
       dom.cardDate.textContent = CardRenderer.formatDateString(new Date());
-      dom.cardEmoji.textContent = formatted.emoji;
+      dom.cardEmoji.textContent = cardData.emoji;
 
-      if (formatted.greeting) {
-        dom.cardGreeting.textContent = formatted.greeting;
+      if (cardData.greeting) {
+        dom.cardGreeting.textContent = cardData.greeting;
         dom.cardGreeting.hidden = false;
       } else {
         dom.cardGreeting.textContent = '';
         dom.cardGreeting.hidden = true;
       }
 
-      dom.cardQuote.textContent = formatted.body;
+      dom.cardQuote.textContent = cardData.body;
+      dom.cardCounter.textContent = cardData.counterText;
 
-      if (deck) {
-        dom.cardCounter.textContent = `${deck.seenCount} / ${deck.total}`;
+      if (isNewContent) {
+        if (cardData.punchline) {
+          schedulePunchlineReveal(cardData.punchline);
+        } else {
+          resetPunchlineUI();
+        }
       }
 
       updateFavoriteButtonUI();
@@ -443,11 +559,15 @@
       return;
     }
 
+    if (isNewContent) {
+      cancelPunchlineTimer();
+    }
+
     dom.card.classList.add('is-transitioning');
-    window.setTimeout(function () {
+    cardTransitionTimerId = window.setTimeout(function () {
       applyContent();
       dom.card.classList.remove('is-transitioning');
-      triggerCardEffects(formatted.emoji);
+      triggerCardEffects(cardData.emoji);
     }, 150);
   }
 
@@ -467,12 +587,15 @@
       const top = document.createElement('div');
       top.className = 'fav-card-top';
 
-      const targetObj = Data.getTargetById(fav.target);
-      const moodObj = Data.getMoodById(fav.mood);
-
       const tag = document.createElement('span');
       tag.className = 'fav-meta-tag';
-      tag.textContent = `${fav.emoji || '✨'} ${targetObj.label} · ${moodObj.label}`;
+      if (fav.mode === 'joke') {
+        tag.textContent = `${fav.emoji || '😄'} 온 가족 농담`;
+      } else {
+        const targetObj = Data.getTargetById(fav.target);
+        const moodObj = Data.getMoodById(fav.mood);
+        tag.textContent = `${fav.emoji || '✨'} ${targetObj.label} · ${moodObj.label}`;
+      }
 
       const dateEl = document.createElement('span');
       dateEl.className = 'fav-date';
@@ -493,6 +616,13 @@
       quoteEl.className = 'fav-quote';
       quoteEl.textContent = fav.body;
       bodyWrap.appendChild(quoteEl);
+
+      if (fav.punchline) {
+        const punchEl = document.createElement('p');
+        punchEl.className = 'fav-punchline';
+        punchEl.textContent = `→ ${fav.punchline}`;
+        bodyWrap.appendChild(punchEl);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'fav-actions';
@@ -548,7 +678,7 @@
   }
 
   /* ========================================================================
-     5. 핵심 기능 (복사, PNG 저장, 즐겨찾기, 라이트/다크 테마)
+     5. 핵심 기능 (칭찬/농담 생성, 복사, PNG 저장, 즐겨찾기, 라이트/다크 테마)
      ======================================================================== */
 
   async function copyTextToClipboard(text) {
@@ -578,42 +708,52 @@
     }
   }
 
-  function handleGenerate(animate) {
+  function handleGenerateCompliment(animate) {
+    state.mode = 'compliment';
     const result = drawNextCompliment(state.target, state.mood);
     if (!result) return;
     state.currentItem = result.item;
-    renderPostcard(animate);
+    renderPostcard(animate, true);
+  }
+
+  function handleGenerateJoke(animate) {
+    state.mode = 'joke';
+    const result = drawNextJoke();
+    if (!result) return;
+    state.currentItem = result.item;
+    renderPostcard(animate, true);
   }
 
   async function handleCopyCurrent() {
-    if (!state.currentItem) return;
-    const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
-    const ok = await copyTextToClipboard(formatted.fullText);
-    showToast(ok ? '칭찬 문구를 클립보드에 복사했어요.' : '복사에 실패했어요. 직접 선택해 복사해 주세요.');
+    const cardData = getFormattedCurrentCard();
+    if (!cardData) return;
+    const ok = await copyTextToClipboard(cardData.fullText);
+    const label = state.mode === 'joke' ? '농담을' : '칭찬 문구를';
+    showToast(ok ? `${label} 클립보드에 복사했어요.` : '복사에 실패했어요. 직접 선택해 복사해 주세요.');
   }
 
   async function handleDownloadPng() {
-    if (!state.currentItem || state.isDownloading) return;
+    const cardData = getFormattedCurrentCard();
+    if (!cardData || state.isDownloading) return;
 
     state.isDownloading = true;
     dom.downloadBtn.disabled = true;
 
     try {
-      const targetObj = Data.getTargetById(state.currentItem.target);
-      const moodObj = Data.getMoodById(state.currentItem.mood);
+      const moodObj = Data.getMoodById(state.mode === 'joke' ? 'humor' : state.mood);
       const cardThemeObj = Data.getCardThemeById(state.cardTheme);
-      const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
 
       await CardRenderer.downloadPostcardPng({
-        greeting: formatted.greeting,
-        body: formatted.body,
-        emoji: formatted.emoji,
-        contextLabel: `${targetObj.label} · ${moodObj.label}`,
+        greeting: cardData.greeting,
+        body: cardData.body,
+        punchline: cardData.punchline,
+        emoji: cardData.emoji,
+        contextLabel: cardData.contextLabel,
         cardTheme: cardThemeObj,
         mood: moodObj
       });
 
-      showToast('고해상도 칭찬 카드(PNG)를 저장했어요.');
+      showToast('고해상도 카드 이미지(PNG)를 저장했어요.');
     } catch (err) {
       showToast('이미지 저장 중 오류가 발생했어요. 다시 시도해 주세요.');
     } finally {
@@ -638,9 +778,9 @@
   }
 
   function handleToggleFavorite() {
-    if (!state.currentItem) return;
+    const cardData = getFormattedCurrentCard();
+    if (!cardData || !state.currentItem) return;
 
-    const formatted = Data.formatCompliment(state.currentItem, state.recipientName);
     const sig = getCurrentFavoriteSignature();
     const existingIndex = state.favorites.findIndex(function (fav) {
       return fav.signature === sig;
@@ -651,20 +791,22 @@
       persistFavorites();
       updateFavoriteButtonUI();
       renderFavorites();
-      showToast('보관함에서 칭찬을 제거했어요.');
+      showToast('보관함에서 항목을 제거했어요.');
       return;
     }
 
     const newFav = {
       uid: `fav-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       signature: sig,
+      mode: state.mode,
       baseId: state.currentItem.id,
-      target: state.currentItem.target,
-      mood: state.currentItem.mood,
-      emoji: formatted.emoji,
-      greeting: formatted.greeting,
-      body: formatted.body,
-      fullText: formatted.fullText,
+      target: state.mode === 'compliment' ? state.currentItem.target : 'family',
+      mood: state.mode === 'compliment' ? state.currentItem.mood : 'humor',
+      emoji: cardData.emoji,
+      greeting: cardData.greeting,
+      body: cardData.body,
+      punchline: cardData.punchline,
+      fullText: cardData.fullText,
       savedDate: CardRenderer.formatDateString(new Date())
     };
 
@@ -673,7 +815,7 @@
     updateFavoriteButtonUI();
     renderFavorites();
     spawnSparkleBurst('💖');
-    showToast('칭찬을 보관함에 저장했어요.');
+    showToast(state.mode === 'joke' ? '농담을 보관함에 저장했어요.' : '칭찬을 보관함에 저장했어요.');
   }
 
   function applyColorScheme(scheme, saveToStorage) {
@@ -704,10 +846,16 @@
       }
     });
 
-    dom.contextSummaryBtn.addEventListener('click', openSettingsDrawer);
     dom.settingsCloseBtn.addEventListener('click', closeSettingsDrawer);
     dom.settingsDoneBtn.addEventListener('click', closeSettingsDrawer);
     dom.drawerBackdrop.addEventListener('click', closeSettingsDrawer);
+
+    // 반전 대사 대기 버튼 클릭 시 즉시 공개
+    dom.punchlineWaitBtn.addEventListener('click', function () {
+      if (state.mode === 'joke' && state.currentItem && state.currentItem.punchline) {
+        revealPunchlineNow(state.currentItem.punchline);
+      }
+    });
 
     // 라이트/다크 모드 전환
     dom.themeToggleBtn.addEventListener('click', function () {
@@ -727,17 +875,17 @@
       }
     }
 
-    // 대상 필터 선택
+    // 대상 필터 선택 (선택 시 칭찬 모드로 전환해 바로 반영)
     dom.targetFilter.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-target-id]');
       if (!btn) return;
       const nextTarget = btn.dataset.targetId;
-      if (nextTarget === state.target) return;
+      if (nextTarget === state.target && state.mode === 'compliment') return;
 
       state.target = nextTarget;
       syncFilterPressedStates();
       persistPrefs();
-      handleGenerate(true);
+      handleGenerateCompliment(true);
     });
 
     // 분위기 필터 선택
@@ -745,12 +893,12 @@
       const btn = e.target.closest('[data-mood-id]');
       if (!btn) return;
       const nextMood = btn.dataset.moodId;
-      if (nextMood === state.mood) return;
+      if (nextMood === state.mood && state.mode === 'compliment') return;
 
       state.mood = nextMood;
       syncFilterPressedStates();
       persistPrefs();
-      handleGenerate(true);
+      handleGenerateCompliment(true);
     });
 
     // 카드 배경 테마 선택
@@ -763,27 +911,31 @@
       state.cardTheme = nextCardTheme;
       syncFilterPressedStates();
       persistPrefs();
-      renderPostcard(false);
+      renderPostcard(false, false);
     });
 
     // 이름 입력 실시간 반영
     dom.nameInput.addEventListener('input', function (e) {
       state.recipientName = e.target.value;
       dom.clearNameBtn.hidden = state.recipientName.length === 0;
-      renderPostcard(false);
+      renderPostcard(false, false);
     });
 
     dom.clearNameBtn.addEventListener('click', function () {
       state.recipientName = '';
       dom.nameInput.value = '';
       dom.clearNameBtn.hidden = true;
-      renderPostcard(false);
+      renderPostcard(false, false);
       dom.nameInput.focus();
     });
 
-    // 주요 액션 버튼
+    // 주요 액션 버튼 (새 칭찬 받기 / 재미있는 농담)
     dom.generateBtn.addEventListener('click', function () {
-      handleGenerate(true);
+      handleGenerateCompliment(true);
+    });
+
+    dom.jokeBtn.addEventListener('click', function () {
+      handleGenerateJoke(true);
     });
 
     dom.favoriteBtn.addEventListener('click', handleToggleFavorite);
@@ -802,7 +954,7 @@
 
       if (action === 'copy-fav') {
         const ok = await copyTextToClipboard(targetFav.fullText);
-        showToast(ok ? '보관함의 칭찬 문구를 복사했어요.' : '복사에 실패했어요.');
+        showToast(ok ? '보관함의 문구를 복사했어요.' : '복사에 실패했어요.');
       } else if (action === 'delete-fav') {
         state.favorites = state.favorites.filter(function (f) { return f.uid !== favId; });
         persistFavorites();
@@ -821,7 +973,7 @@
       showToast('보관함을 모두 비웠어요.');
     });
 
-    // 키보드 단축키: Esc(설정 닫기) & Space(새 칭찬 생성)
+    // 키보드 단축키: Esc(설정 닫기) & Space(현재 모드에 맞춰 새 칭찬 또는 새 농담 생성)
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && state.isDrawerOpen) {
         e.preventDefault();
@@ -849,7 +1001,11 @@
       }
 
       e.preventDefault();
-      handleGenerate(true);
+      if (state.mode === 'joke') {
+        handleGenerateJoke(true);
+      } else {
+        handleGenerateCompliment(true);
+      }
     });
   }
 
@@ -885,12 +1041,38 @@
     }
   }
 
+  function bindAmbientPointerParallax() {
+    if (!dom.ambientBg || prefersReducedMotion()) return;
+    if (global.matchMedia && !global.matchMedia('(pointer: fine)').matches) return;
+
+    let rafId = null;
+    let pointerX = 0.5;
+    let pointerY = 0.38;
+
+    document.addEventListener('pointermove', function (e) {
+      const vw = global.innerWidth || 1;
+      const vh = global.innerHeight || 1;
+      pointerX = e.clientX / vw;
+      pointerY = e.clientY / vh;
+
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(function () {
+        dom.ambientBg.style.setProperty('--mx', `${(pointerX * 100).toFixed(1)}%`);
+        dom.ambientBg.style.setProperty('--my', `${(pointerY * 100).toFixed(1)}%`);
+        dom.ambientBg.style.setProperty('--px', `${((pointerX - 0.5) * -28).toFixed(1)}px`);
+        dom.ambientBg.style.setProperty('--py', `${((pointerY - 0.5) * -22).toFixed(1)}px`);
+        rafId = null;
+      });
+    }, { passive: true });
+  }
+
   function init() {
     cacheDom();
     hydrateState();
     renderFilterControls();
     bindEvents();
-    handleGenerate(false);
+    bindAmbientPointerParallax();
+    handleGenerateCompliment(false);
     renderFavorites();
   }
 

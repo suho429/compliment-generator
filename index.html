@@ -60,11 +60,38 @@
 <body>
   <a href="#main-content" class="skip-link">본문으로 바로가기</a>
 
-  <!-- 분위기에 따라 은은하게 살아 움직이는 오로라 배경 레이어 -->
+  <!-- 분위기에 따라 살아 움직이는 멀티 레이어 인터랙티브 배경 -->
   <div class="ambient-bg" aria-hidden="true">
-    <span class="ambient-orb orb-1"></span>
-    <span class="ambient-orb orb-2"></span>
-    <span class="ambient-orb orb-3"></span>
+    <div class="ambient-mesh">
+      <span class="ambient-orb orb-1"></span>
+      <span class="ambient-orb orb-2"></span>
+      <span class="ambient-orb orb-3"></span>
+      <span class="ambient-orb orb-4"></span>
+    </div>
+    <div class="ambient-spotlight"></div>
+    <div class="ambient-pattern"></div>
+    <div class="ambient-floaters">
+      <span class="floater floater-star f-1">✦</span>
+      <span class="floater floater-ring f-2"></span>
+      <span class="floater floater-star f-3">✧</span>
+      <span class="floater floater-dot f-4"></span>
+      <span class="floater floater-star f-5">✦</span>
+      <span class="floater floater-ring f-6"></span>
+      <span class="floater floater-dot f-7"></span>
+      <span class="floater floater-star f-8">✧</span>
+      <span class="floater floater-ring f-9"></span>
+      <span class="floater floater-dot f-10"></span>
+    </div>
+    <svg class="ambient-waves" viewBox="0 0 1440 320" preserveAspectRatio="none">
+      <path
+        class="wave-path wave-1"
+        d="M0,192L60,181.3C120,171,240,149,360,165.3C480,181,600,235,720,234.7C840,235,960,181,1080,154.7C1200,128,1320,128,1380,128L1440,128L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z"
+      />
+      <path
+        class="wave-path wave-2"
+        d="M0,256L80,240C160,224,320,192,480,197.3C640,203,800,245,960,250.7C1120,256,1280,224,1360,208L1440,192L1440,320L1360,320C1280,320,1120,320,960,320C800,320,640,320,480,320C320,320,160,320,80,320L0,320Z"
+      />
+    </svg>
   </div>
 
   <div class="app-shell">
@@ -127,19 +154,6 @@
 
     <!-- 메인 중앙 집중형 워크스페이스 -->
     <main id="main-content" class="hero-workspace">
-      <!-- 현재 적용된 필터 요약 배지 (클릭 시 설정 서랍 열기) -->
-      <div class="context-bar">
-        <button
-          type="button"
-          id="context-summary-btn"
-          class="context-summary-pill"
-          aria-label="현재 칭찬 설정 변경하기"
-        >
-          <span id="summary-text">🪞 나 자신 · 🧡 따뜻한 위로 · 📜 Warm Paper</span>
-          <span class="summary-edit-chip">변경</span>
-        </button>
-      </div>
-
       <!-- 칭찬 엽서 스테이지 -->
       <section class="stage-section" aria-label="칭찬 카드 미리보기">
         <div class="postcard-stage-wrap">
@@ -180,6 +194,23 @@
                 <blockquote id="card-quote" class="postcard-quote">
                   오늘 하루도 끝까지 버텨낸 것만으로 이미 충분히 잘하고 있어요.
                 </blockquote>
+
+                <!-- 농담 반전 대사 지연 공개 영역 -->
+                <div id="punchline-stage" class="punchline-stage" hidden>
+                  <button
+                    type="button"
+                    id="punchline-wait-btn"
+                    class="punchline-wait"
+                    aria-label="반전 대사 바로 보기"
+                    hidden
+                  >
+                    <span class="punchline-wait-text">두구두구... 반전 공개 중 (눌러서 바로 보기)</span>
+                    <span class="punchline-progress" aria-hidden="true">
+                      <span id="punchline-progress-bar" class="punchline-progress-bar"></span>
+                    </span>
+                  </button>
+                  <p id="card-punchline" class="postcard-punchline" hidden></p>
+                </div>
               </div>
 
               <div class="postcard-footer">
@@ -192,16 +223,23 @@
 
         <!-- 카드 하단 주요 액션 바 -->
         <div class="action-bar">
-          <button type="button" id="generate-btn" class="btn btn-primary">
-            <svg class="icon icon-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M21 2v6h-6" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M3 12a9 9 0 0 1 15-6.7L21 8" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M3 22v-6h6" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M21 12a9 9 0 0 1-15 6.7L3 16" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>새 칭찬 받기</span>
-            <kbd class="kbd-hint" aria-hidden="true">Space</kbd>
-          </button>
+          <div class="primary-actions">
+            <button type="button" id="generate-btn" class="btn btn-primary">
+              <svg class="icon icon-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 2v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 12a9 9 0 0 1 15-6.7L21 8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 22v-6h6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M21 12a9 9 0 0 1-15 6.7L3 16" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>새 칭찬 받기</span>
+              <kbd class="kbd-hint" aria-hidden="true">Space</kbd>
+            </button>
+
+            <button type="button" id="joke-btn" class="btn btn-joke">
+              <span class="btn-emoji" aria-hidden="true">😄</span>
+              <span>재미있는 농담</span>
+            </button>
+          </div>
 
           <div class="secondary-actions" role="group" aria-label="칭찬 카드 도구">
             <button
@@ -372,6 +410,7 @@
 
   <!-- 스크립트: file:// 환경에서도 CORS 없이 동작하도록 순서대로 defer 로드 -->
   <script src="./js/data.js" defer></script>
+  <script src="./js/jokes.js" defer></script>
   <script src="./js/cardRenderer.js" defer></script>
   <script src="./js/app.js" defer></script>
 </body>

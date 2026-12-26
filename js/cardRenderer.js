@@ -190,7 +190,7 @@
     ctx.textAlign = 'right';
     ctx.fillText(dateStr, LOGICAL_WIDTH - inset - 28, badgeY + badgeHeight / 2 + 0.5);
 
-    // 5. 중앙 이모지 메달리온 + 호칭 + 본문 (수직 정중앙 배치)
+    // 5. 중앙 이모지 메달리온 + 호칭 + 본문 + (농담 반전 대사) 수직 정중앙 배치
     const centerX = LOGICAL_WIDTH / 2;
     const maxTextWidth = LOGICAL_WIDTH - (inset + 58) * 2;
     const quoteFontSize = options.body.length > 48 ? 26 : 29;
@@ -199,12 +199,26 @@
     ctx.font = `400 ${quoteFontSize}px ${serifFont}`;
     const quoteLines = wrapKoreanText(ctx, options.body, maxTextWidth);
 
+    const hasPunchline = Boolean(options.punchline);
+    const punchlineFontSize = 23;
+    const punchlineLineHeight = Math.round(punchlineFontSize * 1.5);
+    let punchlineLines = [];
+    if (hasPunchline) {
+      ctx.font = `700 ${punchlineFontSize}px ${serifFont}`;
+      punchlineLines = wrapKoreanText(ctx, options.punchline, maxTextWidth - 36);
+    }
+
     const hasGreeting = Boolean(options.greeting);
     const medallionSize = 72;
     const medallionGap = 28;
     const greetingBlockHeight = hasGreeting ? 40 : 0;
     const quoteBlockHeight = quoteLines.length * quoteLineHeight;
-    const totalContentHeight = medallionSize + medallionGap + greetingBlockHeight + quoteBlockHeight;
+    const punchlineBoxPadY = 14;
+    const punchlineBlockHeight = hasPunchline
+      ? 22 + punchlineLines.length * punchlineLineHeight + punchlineBoxPadY * 2
+      : 0;
+    const totalContentHeight =
+      medallionSize + medallionGap + greetingBlockHeight + quoteBlockHeight + punchlineBlockHeight;
 
     const contentAreaTop = badgeY + badgeHeight + 24;
     const contentAreaBottom = LOGICAL_HEIGHT - inset - 84;
@@ -245,6 +259,31 @@
     ctx.fillStyle = theme.text;
     for (let i = 0; i < quoteLines.length; i += 1) {
       ctx.fillText(quoteLines[i], centerX, cursorY + i * quoteLineHeight);
+    }
+    cursorY += quoteBlockHeight;
+
+    // 농담 반전 대사 박스 렌더링
+    if (hasPunchline) {
+      cursorY += 22;
+      ctx.font = `700 ${punchlineFontSize}px ${serifFont}`;
+      let maxLineW = 0;
+      for (let i = 0; i < punchlineLines.length; i += 1) {
+        maxLineW = Math.max(maxLineW, ctx.measureText(punchlineLines[i]).width);
+      }
+      const boxW = Math.min(maxTextWidth, maxLineW + 44);
+      const boxH = punchlineLines.length * punchlineLineHeight + punchlineBoxPadY * 2;
+
+      drawRoundedRect(ctx, centerX - boxW / 2, cursorY, boxW, boxH, 16);
+      ctx.fillStyle = theme.badgeBg;
+      ctx.fill();
+      ctx.strokeStyle = theme.innerBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = accentColor;
+      for (let i = 0; i < punchlineLines.length; i += 1) {
+        ctx.fillText(punchlineLines[i], centerX, cursorY + punchlineBoxPadY + i * punchlineLineHeight);
+      }
     }
 
     // 6. 하단 구분선 및 시그니처
